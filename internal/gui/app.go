@@ -431,9 +431,9 @@ func Run(version string, showMain bool, link string) error {
 			log.Println("open at login:", err)
 		}
 	}()
-	// MAGPIE_THEME=light|dark forces the palette; handy for screenshots.
+	// MAGPIE_THEME=light|dark forces the palette (windowTheme)
 	theme := ""
-	if t := os.Getenv("MAGPIE_THEME"); t != "" {
+	if t, forced := windowTheme(); forced {
 		theme = "&theme=" + t
 	}
 	h := &host{query: theme, ready: make(chan struct{})}
@@ -814,6 +814,7 @@ func Run(version string, showMain bool, link string) error {
 				nameWindow(h.panel, panelTitle)
 				ownFrame(h.panel) // KDE: no title bar of KWin's on it (#1283)
 			}
+			go h.followTheme(backendCtx) // the Mac: drawn for the saved theme as it changes
 			markReady()
 		})
 	}

@@ -40,9 +40,11 @@ func (h *host) makeMain(url string) *application.WebviewWindow {
 	if runtime.GOOS == "linux" && settings.Shared().WindowMaximised {
 		state = application.WindowStateMaximised
 	}
-	// Windows' title bar in the page's colour from the first frame; the
-	// page keeps it so as its theme changes (TintTitleBar)
-	winOpts, winBg := windowChrome(cmp.Or(os.Getenv("MAGPIE_THEME"), settings.Shared().Theme))
+	// Windows' title bar in the page's colour, and the Mac's drawn for the
+	// page's theme, from the first frame; the page keeps Windows' so as its
+	// theme changes (TintTitleBar), and followTheme the Mac's
+	theme, _ := windowTheme()
+	winOpts, winBg := windowChrome(theme)
 	// pinned above other windows, as the title bar's pin left it (ontop.go)
 	onTop := settings.Load().OnTop && canOnTop(runtime.GOOS, os.Getenv)
 	w := h.app.Window.NewWithOptions(application.WebviewWindowOptions{
@@ -58,7 +60,7 @@ func (h *host) makeMain(url string) *application.WebviewWindow {
 		StartState:       state,
 		AlwaysOnTop:      onTop,
 		Frameless:        mainFrameless(runtime.GOOS),
-		Mac:              mainMacWindow(),
+		Mac:              mainMacWindow(theme),
 		Windows:          winOpts,
 		BackgroundColour: winBg,
 	})

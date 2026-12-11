@@ -3,6 +3,11 @@ name: Carry
 on:
   schedule:
     - cron: "0 11 * * *"
+  push:
+    branches: [main]
+    paths:
+      - .carry/**
+      - .github/workflows/carry.yml
   workflow_dispatch:
 
 permissions:
@@ -46,7 +51,7 @@ jobs:
 
       - name: Refresh the stack
         id: refresh
-        uses: gkze/carry@ef2646274b4d9abc7aeb30c87b0e8e901fec8fa7 # v0.2.0
+        uses: gkze/carry@9bf122ddd971ffb648001430c7d6b382209ae03b # v0.3.1
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         with:
@@ -80,7 +85,7 @@ jobs:
           path: ${{ runner.temp }}/carry-run
 
       - name: Publish the stack
-        uses: gkze/carry@ef2646274b4d9abc7aeb30c87b0e8e901fec8fa7 # v0.2.0
+        uses: gkze/carry@9bf122ddd971ffb648001430c7d6b382209ae03b # v0.3.1
         with:
           command: promote
           manifest: ${{ runner.temp }}/carry-run/${{ needs.refresh.outputs.run }}/manifest.json

@@ -1,0 +1,121 @@
+name: Fork release
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Branch or commit SHA to build and publish
+        required: false
+        default: gkze/patches
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fork-release
+  cancel-in-progress: false
+
+jobs:
+  meta:
+    if: github.repository == 'gkze/magpie'
+    runs-on: ubuntu-24.04
+    outputs:
+      sha: ${{ steps.meta.outputs.sha }}
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || 'gkze/patches' }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: meta
+        run: |
+          SHA=$(git rev-parse HEAD)
+          SHORT=${SHA:0:9}
+          DATE=$(date -u +%Y%m%d)
+          VERSION="0.0.0-gkze.${DATE}.${SHORT}"
+          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=fork-v${DATE}-${SHORT}" >> "$GITHUB_OUTPUT"
+
+  macos-app:
+    if: github.repository == 'gkze/magpie'
+    needs: meta
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.meta.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build macOS app bundle (reuses upstream Makefile)
+        run: |
+          make app VERSION="${{ needs.meta.outputs.version }}"
+          codesign --force --deep --sign - magpie.app
+          mkdir -p dist
+          ditto -c -k --keepParent magpie.app dist/magpie-darwin-arm64.app.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: magpie-macos-app
+          path: dist/magpie-darwin-arm64.app.zip
+          retention-days: 3
+
+  cli:
+    if: github.repository == 'gkze/magpie'
+    needs: meta
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.meta.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Build CLI binaries (reuses upstream Makefile)
+        run: make release-cli VERSION="${{ needs.meta.outputs.version }}" TARGETS="darwin/arm64 linux/amd64 linux/arm64"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: magpie-cli
+          path: dist/magpie-cli-*
+          retention-days: 3
+
+  publish:
+    if: github.repository == 'gkze/magpie'
+    needs: [meta, macos-app, cli]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksum and publish GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.meta.outputs.sha }}
+          TAG: ${{ needs.meta.outputs.tag }}
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS
+          if gh release view "$TAG" --repo gkze/magpie >/dev/null 2>&1; then
+            gh release upload "$TAG" * --clobber --repo gkze/magpie
+          else
+            gh release create "$TAG" * \
+              --repo gkze/magpie \
+              --target "$SHA" \
+              --prerelease \
+              --title "Magpie ${VERSION}" \
+              --notes "Personal fork build of gkze/patches (${SHA}). macOS app is ad-hoc signed; CLI binaries built via upstream Makefile."
+          fi

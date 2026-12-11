@@ -1,0 +1,52 @@
+{
+  "version": 1,
+  "upstream": {
+    "url": "https://github.com/yetone/magpie.git",
+    "branch": "main"
+  },
+  "fork": {
+    "remote": "origin",
+    "branch": "gkze/patches"
+  },
+  "checks": {
+    "environment": [
+      "GOROOT",
+      "GOPATH",
+      "GOCACHE",
+      "GOMODCACHE",
+      "PKG_CONFIG_PATH"
+    ]
+  },
+  "patches": [
+    {
+      "id": "mac-theme-titlebar",
+      "branch": "carry/patches/mac-theme-titlebar",
+      "description": "Draw the macOS title bar and traffic lights to match Magpie's active theme.",
+      "verify": [
+        ["go", "vet", "-tags", "gtk3", "./internal/gui"]
+      ]
+    },
+    {
+      "id": "mac-sidebar-width",
+      "branch": "carry/patches/mac-sidebar-width",
+      "requires": ["mac-theme-titlebar"],
+      "description": "Start the macOS sidebar 16px wider so the Magpie logo clears the traffic lights.",
+      "verify": [
+        ["go", "vet", "-tags", "gtk3", "./internal/gui"]
+      ]
+    },
+    {
+      "id": "mac-sidebar-align",
+      "branch": "carry/patches/mac-sidebar-align",
+      "requires": ["mac-sidebar-width"],
+      "description": "Align the macOS sidebar button and Magpie icon level with the traffic lights.",
+      "verify": [
+        ["go", "vet", "-tags", "gtk3", "./internal/gui"]
+      ]
+    }
+  ],
+  "verify": [
+    ["go", "vet", "-tags", "gtk3", "./..."],
+    ["go", "test", "-tags", "gtk3", "./internal/gui"]
+  ]
+}

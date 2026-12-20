@@ -85,6 +85,15 @@
   ],
   "repair": {
     "harness": "pi",
-    "model": "opencode/claude-sonnet-5-5"
+    "model": "opencode/claude-sonnet-5-5",
+    "stack": true,
+    "downstream": [
+      [
+        "make",
+        "release-cli",
+        "VERSION=0.0.0-gkze.check",
+        "TARGETS=darwin/arm64 linux/amd64 linux/arm64"
+      ]
+    ]
   }
 }

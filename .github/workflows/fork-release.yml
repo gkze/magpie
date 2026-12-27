@@ -47,7 +47,7 @@ jobs:
   macos-app:
     if: github.repository == 'gkze/magpie'
     needs: meta
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -58,9 +58,34 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - name: Select Xcode with the macOS 26 SDK or newer
+        shell: bash
+        run: |
+          for app in /Applications/Xcode.app /Applications/Xcode_[0-9]*.app; do
+            [[ -d "$app" && "$app" != *beta* && "$app" != *Release_Candidate* ]] || continue
+            export DEVELOPER_DIR="$app/Contents/Developer"
+            sdk=$(xcrun --sdk macosx --show-sdk-version) || continue
+            if [[ "$sdk" =~ ^[0-9]+(\.[0-9]+)*$ ]] && (( ${sdk%%.*} >= 26 )); then
+              echo "Using $app with macOS SDK $sdk"
+              echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+              exit 0
+            fi
+          done
+          echo "::error::No Xcode with macOS SDK 26 or newer found"
+          exit 1
       - name: Build macOS app bundle (reuses upstream Makefile)
         run: |
           make app VERSION="${{ needs.meta.outputs.version }}"
+      - name: Verify linked SDK and package the Mac app
+        shell: bash
+        run: |
+          # AppKit chooses the window design from the linked SDK, not the deployment target.
+          sdk=$(xcrun vtool -arch arm64 -show-build magpie.app/Contents/MacOS/magpie | awk '$1 == "sdk" {print $2}')
+          echo "Linked macOS SDK: $sdk"
+          if ! [[ "$sdk" =~ ^[0-9]+(\.[0-9]+)*$ ]] || (( ${sdk%%.*} < 26 )); then
+            echo "::error::The Mac app must link against macOS SDK 26 or newer"
+            exit 1
+          fi
           codesign --force --deep --sign - magpie.app
           mkdir -p dist
           ditto -c -k --keepParent magpie.app dist/magpie-darwin-arm64.app.zip

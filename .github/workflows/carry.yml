@@ -31,6 +31,7 @@ jobs:
     outputs:
       candidate: ${{ steps.refresh.outputs.candidate }}
       run: ${{ steps.refresh.outputs.run }}
+      reviews: ${{ steps.refresh.outputs.reviews }}
     steps:
       - name: Check out the control branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -75,7 +76,7 @@ jobs:
 
       - name: Refresh the stack
         id: refresh
-        uses: gkze/carry@0df4413820e21fb496c82afc149e5f67f565ec61 # v0.10.0
+        uses: gkze/carry@29b85ddf729c7246aa64aed5618d7d4c168430b3 # v0.11.0
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
@@ -94,10 +95,14 @@ jobs:
           include-hidden-files: true
 
   promote:
-    if: github.repository == 'gkze/magpie'
+    if: >-
+      always() && github.repository == 'gkze/magpie' &&
+      (needs.refresh.result == 'success' || needs.refresh.outputs.reviews != '')
     needs: refresh
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      reviews: ${{ steps.promote.outputs.reviews }}
     permissions:
       contents: read
       actions: write
@@ -116,16 +121,29 @@ jobs:
 
       - name: Publish the stack
         id: promote
-        uses: gkze/carry@0df4413820e21fb496c82afc149e5f67f565ec61 # v0.10.0
+        uses: gkze/carry@29b85ddf729c7246aa64aed5618d7d4c168430b3 # v0.11.0
         with:
           command: promote
-          manifest: ${{ runner.temp }}/carry-run/${{ needs.refresh.outputs.run }}/manifest.json
+          manifest: >-
+            ${{ runner.temp }}/carry-run/${{ needs.refresh.outputs.run }}/${{
+            needs.refresh.result == 'success' && 'manifest.json' ||
+            'reviews.json' }}
           transfer: ${{ runner.temp }}/carry-run/${{ needs.refresh.outputs.run }}/transfer.git
           token: ${{ secrets.CARRY_PUSH_TOKEN }}
 
       - name: Trigger fork release
-        if: steps.promote.outputs.promotion == 'Promoted'
+        if: needs.refresh.result == 'success' && steps.promote.outputs.promotion == 'Promoted'
         env:
           GH_TOKEN: ${{ github.token }}
           ORIGINAL: ${{ !inputs.recover && needs.refresh.outputs.run || '' }}
         run: gh workflow run fork-release.yml --ref main -f ref="${{ needs.refresh.outputs.candidate }}" -f carry_run="$ORIGINAL"
+
+  review-prs:
+    if: always() && github.repository == 'gkze/magpie' && needs.promote.result == 'success'
+    needs: [refresh, promote]
+    permissions:
+      pull-requests: write
+    uses: ./.github/workflows/review-prs.yml
+    with:
+      reviews: ${{ needs.promote.outputs.reviews }}
+      clear_resolved: ${{ needs.refresh.result == 'success' && 'true' || 'false' }}
